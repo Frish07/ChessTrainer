@@ -88,11 +88,15 @@ def uci_lines(engine, board, depth, nodes, played=None, count=3):
     lines=query()
     if not lines:
         raise RuntimeError("Движок не вернул завершённый вариант")
-    if played and all(l.moves[0]!=played for l in lines):
-        # Re-search selected root candidates together, so no opposite-turn comparison.
-        roots=list(dict.fromkeys([l.moves[0] for l in lines]+[played]))
-        lines=query(roots,d=min(l.depth for l in lines),budget=nodes*2,n=len(roots))
-        if {l.moves[0] for l in lines} != set(roots):
+    if (played and all(l.moves[0]!=played for l in lines)) or len({l.depth for l in lines})!=1:
+        # Re-search selected root candidates together, at a completed shared depth.
+        roots=list(dict.fromkeys([l.moves[0] for l in lines]+([played] if played else [])))
+        shared=min(l.depth for l in lines)
+        for d in range(shared,max(0,shared-4),-1):
+            lines=query(roots,d=d,budget=nodes*2,n=len(roots))
+            if {l.moves[0] for l in lines}==set(roots) and len({l.depth for l in lines})==1:
+                break
+        else:
             raise RuntimeError("Не завершено сравнение выбранных ходов")
     if not lines or len({l.depth for l in lines})!=1:
         raise RuntimeError("Варианты имеют неодинаковую глубину")

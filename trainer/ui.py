@@ -5,8 +5,8 @@ import os
 import subprocess
 from pathlib import Path
 import chess
-from PySide6.QtCore import Qt, QThread, Signal
-from PySide6.QtGui import QFont, QColor, QPainter, QPen, QBrush
+from PySide6.QtCore import Qt, QThread, Signal, QSize
+from PySide6.QtGui import QFont, QColor, QPainter, QPen, QBrush, QPainterPath, QPixmap, QIcon
 from PySide6.QtWidgets import (QApplication,QComboBox,QGridLayout,QHBoxLayout,QLabel,QListWidget,
     QMainWindow,QMessageBox,QPushButton,QVBoxLayout,QWidget,QSizePolicy,QInputDialog,QProgressBar)
 from .core import Analyst,GameStore,commentary
@@ -15,6 +15,18 @@ from .report import open_report
 
 GLYPHS = dict(zip("PNBRQKpnbrqk","♟♞♝♜♛♚♟♞♝♜♛♚"))
 COLORS = {"Блестящий":"#5bd9c5","Великолепный":"#76b6ff","Лучший":"#8ad6aa","Отличный":"#b9d985","Хороший":"#c7c9bc","Неточность":"#f2cd72","Ошибка":"#ef9b62","Зевок":"#f07178","Упущенная возможность":"#e7a1bd","Мат":"#a8e1b4","Книжный":"#ccb284","Вынужденный":"#b3c9df"}
+
+def piece_icon(symbol):
+    pix=QPixmap(60,60);pix.fill(Qt.transparent)
+    p=QPainter(pix);p.setRenderHint(QPainter.Antialiasing)
+    f=QFont("DejaVu Sans");f.setPixelSize(47)
+    path=QPainterPath();path.addText(0,0,f,GLYPHS[symbol])
+    bounds=path.boundingRect()
+    path.translate(30-bounds.center().x(),30-bounds.center().y())
+    p.setPen(QPen(QColor("#26383b") if symbol.isupper() else QColor("#0f171b"),1.4))
+    p.setBrush(QColor("#fff6e3") if symbol.isupper() else QColor("#26383b"))
+    p.drawPath(path);p.end()
+    return QIcon(pix)
 
 class Coach(QWidget):
     """Original hand-painted coach avatar."""
@@ -80,6 +92,7 @@ class Window(QMainWindow):
         self.resize(1170,790)
         self.board=chess.Board(); self.store=store or GameStore(); self.reviews=[]
         self.selected=None; self.view_ply=None; self.archived=False; self.saved_id=None; self.worker=None
+        self.icons={symbol:piece_icon(symbol) for symbol in GLYPHS}
         self.make_ui(); self.refresh()
 
     def make_ui(self):
@@ -143,7 +156,8 @@ class Window(QMainWindow):
         last=b.peek() if b.move_stack else None
         for sq,btn in self.squares.items():
             piece=b.piece_at(sq)
-            btn.setText(GLYPHS[piece.symbol()] if piece else ("·" if sq in legal else ""))
+            btn.setIcon(self.icons[piece.symbol()] if piece else QIcon());btn.setIconSize(QSize(57,57))
+            btn.setText("·" if not piece and sq in legal else "")
             color="#e5ddc8" if (chess.square_rank(sq)+chess.square_file(sq))%2 else "#64877d"
             if last and sq in (last.from_square,last.to_square):color="#aaae67"
             if sq==self.selected:color="#efbf63"
