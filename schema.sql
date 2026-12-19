@@ -14,5 +14,6 @@ CREATE TABLE IF NOT EXISTS move_reviews (
  grade TEXT NOT NULL,
  comment TEXT NOT NULL,
  centipawn_loss INTEGER,
+ details TEXT,
  PRIMARY KEY(game_id, ply)
 );

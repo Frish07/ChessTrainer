@@ -1,53 +1,87 @@
-# Chess Trainer
+# Chess Trainer 0.2 — FrishFish Studio
 
-Desktop chess trainer inspired by the learning workflow of Chess.com, with offline analysis using the [FrishFish chess project](https://github.com/Frish07/Chess) and SQLite game history.
+Offline Russian-language desktop chess trainer for Windows / Linux. Original UI, inspired by the learning workflow of chess review applications, not a copy of their interface or private rating algorithm.
 
-## Installation
-
-Python 3.10+ and a desktop environment are required.
+## Quick start
 
 ```powershell
-git clone https://github.com/Frish07/ChessTrainer
+git clone -b feature/desktop-trainer-mvp https://github.com/Frish07/ChessTrainer.git
 cd ChessTrainer
 python -m pip install -r requirements.txt
 python main.py
 ```
 
-**Important:** Until the feature pull request is merged, switch to branch `feature/desktop-trainer-mvp` after cloning.
+- Click a piece, then a highlighted square. You play White; promotion allows all four pieces.
+- Each turn is analyzed in a background worker; the coach explains your move first.
+- **Game Review** recalculates every half-move at a larger budget. Navigate the saved analysis with the move list or arrows. **Report** opens a standalone, offline HTML report with a board, alternatives, evaluation chart and grade counts.
+- **Save**, open and delete games in SQLite. Existing v0.1 databases are migrated without dropping games. Repeated saves update the same game.
+- Select beginner, intermediate or advanced before playing or recalculating the review.
 
-## Chess engine
+## Engine: C++ FrishFish / Python fallback
 
-The application can launch a UCI chess engine if `FRISHFISH_ENGINE` points to its executable:
+The source of the C++ engine is [Frish07/Chess](https://github.com/Frish07/Chess), pinned to commit `4bed73335a395ebeb8fe87e24b466e5b901a3d04`. Build from the original GPLv3 sources with the original build script and NNUE checksums. On Windows use the MSYS2 UCRT64 terminal and prerequisites in [FrishFish README](https://github.com/Frish07/Chess/tree/main/frishfish).
+
+```bash
+python scripts/build_engine.py --arch x86-64 --jobs 2
+```
+
+Alternatively use a prebuilt FrishFish UCI binary:
 
 ```powershell
 $env:FRISHFISH_ENGINE = "C:\path\to\enhanced.exe"
 python main.py
 ```
 
-Build FrishFish `enhanced` using [the original Chess project instructions](https://github.com/Frish07/Chess/tree/main/frishfish). It is a C++ engine built from Stockfish with FrishFish modifications. If no engine is configured, the application uses the copied `Chess/native.py` Python search. Neither mode uses an external AI API.
+The app auto-detects the locally built enhanced binary. UCI review uses standard Classic search inside FrishFish so scores are comparable rather than deliberately favoring trap moves. One thread and 32 MB hash are requested. For the fallback, the included original `trainer/native.py` (from the same Chess commit) performs equal-depth full-window root searches. No runtime network calls or external AI API are required. The C++ binary isn't redistributed here; the original repository contains source, patches, author notices and GPL license.
 
-## MVP features
+## Review methodology
 
-- Click-to-move chessboard; playing White against the local engine.
-- Check, castling, en passant, and automatic queen promotion handled by python-chess.
-- Local coach character and Russian move explanations linked to position features, engine evaluation and best alternatives.
-- Approximate move grades (best / excellent / good / inaccuracy / mistake / blunder); not Chess.com proprietary review logic.
-- Three explanation levels, a move list, game replay, SQLite archive, delete, and manual/automatic save.
-- GitHub Actions unit tests for database and native move search.
+- Engine scores are from the mover's perspective, and played and best alternatives share the same root. UCI MultiPV is used, including restricted-root reanalysis if the played move is missing. Incomplete/mismatched depth results are rejected, not assigned a fake grade.
+- Python fallback evaluates every legal root at the last fully completed shared depth (up to 4), using the original search. Practical UCI strength is substantially higher.
+- Mate scores stay separate from centipawns. Approximate grades include brilliant, great, best, excellent, good, book, forced, inaccuracy, mistake, missed opportunity, blunder and checkmate. Thresholds are project-specific, not official Chess.com.
+- Concrete motifs include absolute pin, geometric double attack, fork payoff shown by a legal PV, check, capture, center control, development, castling, material loss in the engine line and candidate sacrifice with retained evaluation. A PV is evidence of a calculated continuation, not a proof over all replies. A geometric attack is not necessarily a winning threat.
+- The small opening book comes from the original Chess repository's `frishfish/data/openings.pgn`. Book grades require a reasonable engine score.
+- Saved JSON evidence includes the actual line, alternatives, depths, motifs, mover-relative scores, engine identity and White-relative chart score. Mean loss excludes mate-only evaluations; it is **not** Chess.com accuracy.
 
-### Current limitations
+## Technologies and optional tools
 
-This is an initial implementation, not feature parity with Chess.com. The app has no clock, drag-and-drop, promotion dialog, opening encyclopedia, spoken voice or achievements. Fork/pin identification is heuristic. The fallback native search returns only one candidate line; stronger multi-line commentary requires a configured UCI engine. Engine analysis currently runs synchronously for coaching and can briefly freeze UI on slower computers. Games can be saved more than once. Tests were added but not executed locally in this workspace; GitHub Actions should validate them.
+| Language | Role |
+|---|---|
+| C++ | Original FrishFish UCI engine, built from pinned source |
+| Python | Desktop shell, legal moves, analysis, coach, PGN, database |
+| SQL | SQLite games and review records |
+| Go | Offline review aggregation, independently testable CLI |
+| C# | Offline Windows SAPI narration |
+| HTML + JavaScript | Interactive offline review report |
 
-## Source layout
+Build the optional statistics executable (Go 1.21+):
 
-- `main.py` — desktop entry point.
-- `trainer/ui.py` — PySide6 desktop interface.
-- `trainer/core.py` — analysis, deterministic position commentary, SQLite archive.
-- `trainer/native.py` — native search algorithm copied from `Frish07/Chess/native.py`.
-- `schema.sql` — database schema.
-- `tests/` — automated checks.
+```powershell
+cd tools/stats
+go build -o chess-stats.exe .
+cd ../..
+```
 
-## Technology
+Linux: build to `chess-stats`. Set `CHESS_STATS` to an alternate executable. If missing, the Python aggregator yields the same report.
 
-Python / PySide6 for the desktop shell and game integration, SQLite SQL for persistence, C++ FrishFish for stronger engine play and analysis. HTML, JavaScript, Go and C# could serve optional future components, but are not part of this initial runnable path; introducing extra processes without a meaningful need would make the desktop app less reliable.
+Build the Windows speech helper with .NET 8 SDK:
+
+```powershell
+dotnet build tools/Speech -c Release
+```
+
+Press **Озвучить**. It uses installed Windows voices, prefers Russian if present, and does not send text elsewhere. A different executable may be selected with `CHESS_SPEECH`.
+
+## Testing
+
+```bash
+python -m unittest discover -s tests -v
+node --check trainer/web/review.js
+cd tools/stats && go test ./...
+```
+
+CI runs Python/Qt, JavaScript syntax, Go tests and Windows C# build. For an optional UCI integration test set `CHESS_TEST_UCI` to an engine binary. 
+
+## Limitations
+
+This is an experimental trainer; no guaranteed tactical proof beyond legal PV evidence, complete opening encyclopedia, rating calibration, drag/drop, time controls or native Windows installer. UCI engine and speech helper must be built separately. The evaluation graph omits matings rather than inventing centipawn values. The default local native fallback is limited to shallow search.

@@ -1,12 +1,41 @@
 name: Test
 on: [push, pull_request]
 jobs:
-  test:
+  python:
     runs-on: ubuntu-latest
+    env:
+      QT_QPA_PLATFORM: offscreen
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - run: pip install -r requirements.txt
+      - run: python -m compileall -q trainer
       - run: python -m unittest discover -s tests -v
+      - run: node --check trainer/web/review.js
+      - run: sudo apt-get update && sudo apt-get install -y stockfish
+      - run: python -m unittest discover -s tests -p test_review.py -v
+        env:
+          CHESS_TEST_UCI: /usr/games/stockfish
+  go:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/stats
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          cache: false
+      - run: go test ./...
+      - run: go build .
+  speech:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet build tools/Speech -c Release

@@ -6,3 +6,9 @@ __pycache__/
 dist/
 build/
 *.spec
+
+engine/
+tools/stats/chess-stats
+tools/stats/chess-stats.exe
+tools/Speech/bin/
+tools/Speech/obj/
