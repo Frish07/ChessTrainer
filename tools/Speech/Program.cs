@@ -1,6 +1,12 @@
 using System.Speech.Synthesis;
 
 // SAPI uses installed Windows voices. No network or AI API is required.
+// Startup probe verifies the packaged CLR and speech assembly; no audio device needed.
+if (args.Length == 1 && args[0] == "--probe")
+{
+    Console.WriteLine(typeof(SpeechSynthesizer).FullName);
+    return 0;
+}
 if (args.Length != 1 || string.IsNullOrWhiteSpace(args[0])) return 2;
 try
 {

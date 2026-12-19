@@ -13,6 +13,7 @@ import chess.engine
 import chess.pgn
 
 from .native import Search
+from .runtime import helper, NO_WINDOW
 
 DATA = Path.home() / ".chesstrainer" / "games.sqlite3"
 PIECE_NAME = {chess.PAWN: "пешка", chess.KNIGHT: "конь", chess.BISHOP: "слон", chess.ROOK: "ладья", chess.QUEEN: "ферзь", chess.KING: "король"}
@@ -97,12 +98,12 @@ from .review import native_lines, uci_lines, review_move
 class Analyst:
     def __init__(self, path=None, depth=10, nodes=100000):
         self.depth, self.nodes = depth, nodes
-        bundled = Path(__file__).resolve().parents[1] / "engine" / "Chess" / "frishfish" / ".build" / ("enhanced.exe" if os.name=="nt" else "enhanced")
-        self.path = path or os.environ.get("FRISHFISH_ENGINE") or (str(bundled) if bundled.is_file() else None) or shutil.which("frishfish")
+        bundled = helper("engine")
+        self.path = str(Path(path).resolve()) if path else (str(bundled) if bundled else shutil.which("frishfish"))
         self.engine = None
         self.name = "Chess/native.py"
         if self.path:
-            self.engine = chess.engine.SimpleEngine.popen_uci(self.path, timeout=15)
+            self.engine = chess.engine.SimpleEngine.popen_uci(self.path, timeout=15, cwd=Path(self.path).resolve().parent, creationflags=NO_WINDOW)
             try:
                 opts = self.engine.options
                 if "FrishFish Mode" in opts:

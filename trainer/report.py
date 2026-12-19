@@ -6,12 +6,13 @@ import tempfile
 import webbrowser
 from pathlib import Path
 from collections import Counter
+from .runtime import helper, run_helper
 
 def summary(rows):
-    exe=Path(os.environ.get("CHESS_STATS","tools/stats/chess-stats"+(".exe" if os.name=="nt" else "")))
-    if exe.is_file():
+    exe=helper("stats")
+    if exe and exe.is_file():
         try:
-            result=subprocess.run([str(exe.resolve())],input=json.dumps(rows),text=True,capture_output=True,check=True,timeout=5)
+            result=run_helper(exe,input=json.dumps(rows),text=True,encoding="utf-8",capture_output=True,check=True,timeout=5)
             return json.loads(result.stdout)
         except (OSError,ValueError,subprocess.SubprocessError):
             pass

@@ -85,3 +85,24 @@ CI runs Python/Qt, JavaScript syntax, Go tests and Windows C# build. For an opti
 ## Limitations
 
 This is an experimental trainer; no guaranteed tactical proof beyond legal PV evidence, complete opening encyclopedia, rating calibration, drag/drop, time controls or native Windows installer. UCI engine and speech helper must be built separately. The evaluation graph omits matings rather than inventing centipawn values. The default local native fallback is limited to shallow search.
+
+## Windows portable download (no installations)
+
+Open [Releases](https://github.com/Frish07/ChessTrainer/releases/latest), download
+`ChessTrainer.exe` and double-click it on **Windows 10/11 x64**. No Python,
+Qt, Go, .NET SDK, Git, MSYS2 or separate chess engine installation is required.
+The EXE extracts its embedded resources into a temporary directory on startup;
+game data remains in `%USERPROFILE%\.chesstrainer\games.sqlite3`.
+
+The portable release contains FrishFish C++, the Go statistics helper, and a
+self-contained .NET speech helper. The local report opens in the default Windows
+browser and narration uses the voices already installed in Windows. The
+initial startup may take a few seconds. The executable is unsigned;
+Windows may show a SmartScreen warning. SHA-256 is published alongside it.
+
+Every push to `main` invokes the Windows portable workflow. Publication is
+gated on a test of the actual frozen EXE, from a different working directory
+with a minimal system PATH, including a real game against the bundled C++
+engine, database replay, HTML and Go report, and speech-runtime startup.
+The release has an optional matching engine-source archive. The program itself
+is the only file needed for use.

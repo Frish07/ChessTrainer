@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QApplication,QComboBox,QGridLayout,QHBoxLayout,QL
 from .core import Analyst,GameStore,commentary
 from .review import review_game
 from .report import open_report
+from .runtime import helper, NO_WINDOW, FROZEN
 
 GLYPHS = dict(zip("PNBRQKpnbrqk","♟♞♝♜♛♚♟♞♝♜♛♚"))
 COLORS = {"Блестящий":"#5bd9c5","Великолепный":"#76b6ff","Лучший":"#8ad6aa","Отличный":"#b9d985","Хороший":"#c7c9bc","Неточность":"#f2cd72","Ошибка":"#ef9b62","Зевок":"#f07178","Упущенная возможность":"#e7a1bd","Мат":"#a8e1b4","Книжный":"#ccb284","Вынужденный":"#b3c9df"}
@@ -19,7 +20,7 @@ COLORS = {"Блестящий":"#5bd9c5","Великолепный":"#76b6ff","�
 def piece_icon(symbol):
     pix=QPixmap(60,60);pix.fill(Qt.transparent)
     p=QPainter(pix);p.setRenderHint(QPainter.Antialiasing)
-    f=QFont("DejaVu Sans");f.setPixelSize(47)
+    f=QFont("Segoe UI Symbol" if os.name=="nt" else "DejaVu Sans");f.setPixelSize(47)
     path=QPainterPath();path.addText(0,0,f,GLYPHS[symbol])
     bounds=path.boundingRect()
     path.translate(30-bounds.center().x(),30-bounds.center().y())
@@ -278,11 +279,14 @@ class Window(QMainWindow):
         if self.reviews:open_report(self.board,self.reviews)
 
     def speak(self):
-        default=Path(__file__).resolve().parents[1]/"tools/Speech/bin/Release/net8.0-windows/Speech.exe"
-        exe=Path(os.environ.get("CHESS_SPEECH",str(default))).resolve()
-        if not exe.is_file():
-            QMessageBox.information(self,"Озвучка","Собери Windows Speech: dotnet build tools/Speech -c Release");return
-        subprocess.Popen([str(exe),self.coach.text()])
+        exe=helper("speech")
+        if not exe or not exe.is_file():
+            msg="Модуль озвучки отсутствует. Скачай полную portable-сборку." if FROZEN else "Собери Windows Speech: dotnet build tools/Speech -c Release"
+            QMessageBox.information(self,"Озвучка",msg);return
+        try:
+            subprocess.Popen([str(exe),self.coach.text()], cwd=exe.parent, creationflags=NO_WINDOW)
+        except OSError as error:
+            QMessageBox.warning(self,"Озвучка",str(error))
 
     def closeEvent(self,event):
         if self.worker:
