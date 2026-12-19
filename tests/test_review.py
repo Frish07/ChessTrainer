@@ -49,15 +49,17 @@ class ReviewTests(unittest.TestCase):
         rows=review_game(b,self.analyst,"Продвинутый")
         with tempfile.TemporaryDirectory() as d:
             store=GameStore(Path(d)/"db.sqlite3")
-            gid=store.save(b,rows)
-            store.save(b,rows,game_id=gid)
-            self.assertEqual(len(store.list_games()),1)
-            self.assertEqual(store.load_details(gid),rows)
-            path=generate_report(b,rows,d)
-            self.assertIn("application/json",path.read_text())
-            self.assertEqual(summary(rows)["white"]["moves"],1)
-            store.delete(gid);self.assertEqual(store.load_details(gid),[])
-            store.db.close()
+            try:
+                gid=store.save(b,rows)
+                store.save(b,rows,game_id=gid)
+                self.assertEqual(len(store.list_games()),1)
+                self.assertEqual(store.load_details(gid),rows)
+                path=generate_report(b,rows,d)
+                self.assertIn("application/json",path.read_text(encoding="utf-8"))
+                self.assertEqual(summary(rows)["white"]["moves"],1)
+                store.delete(gid);self.assertEqual(store.load_details(gid),[])
+            finally:
+                store.db.close()
 
 if __name__=="__main__":unittest.main()
 
