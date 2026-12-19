@@ -1,0 +1,140 @@
+name: Windows portable EXE
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: portable-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  portable:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            git
+            make
+            curl
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-python
+            mingw-w64-ucrt-x86_64-python-pip
+      - name: Build pinned C++ FrishFish
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          python scripts/build_engine.py --arch x86-64 --jobs 2 --cxx g++
+          mkdir -p build/bundle/engine build/bundle/notices
+          cp engine/Chess/frishfish/.build/enhanced.exe build/bundle/engine/
+          # MinGW runtime DLLs are redistributable with the executable; no MSYS2 install on a user's PC.
+          for dll in libgcc_s_seh-1.dll libstdc++-6.dll libwinpthread-1.dll; do
+            if [ -f "/ucrt64/bin/$dll" ]; then cp "/ucrt64/bin/$dll" build/bundle/engine/; fi
+          done
+          cp engine/Chess/frishfish/licenses/Copying.txt build/bundle/notices/FrishFish-GPL.txt
+          cp engine/Chess/frishfish/licenses/AUTHORS build/bundle/notices/FrishFish-AUTHORS.txt
+          # Include exact build inputs (including NNUE) for the corresponding source distribution.
+          mkdir -p build/source
+          git -C engine/Chess archive --format=zip HEAD > build/source/FrishFish-patches.zip
+          cp engine/Chess/frishfish/.build/*.nnue build/source/
+          cp engine/Chess/frishfish/.build/enhanced.exe.json build/source/
+          git clone --quiet --depth 1 --branch sf_19 https://github.com/official-stockfish/Stockfish.git build/upstream
+          test "$(git -C build/upstream rev-parse HEAD)" = "edb0d9db6731067ec50ce619ff372b463bc4dd5d"
+          git -C build/upstream archive --format=zip HEAD > build/source/Stockfish-upstream.zip
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          cache: false
+      - name: Build embedded Go statistics helper
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build/bundle/stats | Out-Null
+          Push-Location tools/stats
+          go test ./...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:CGO_ENABLED = "0"
+          go build -trimpath -ldflags "-s -w" -o ../../build/bundle/stats/chess-stats.exe .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Pop-Location
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Publish self-contained Windows speech helper
+        shell: pwsh
+        run: |
+          dotnet publish tools/Speech/Speech.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=None -o build/bundle/speech
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!(Test-Path build/bundle/speech/Speech.exe)) { throw "Missing speech executable" }
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install build dependencies only on runner
+        run: |
+          python -m pip install -r requirements.txt "pyinstaller>=6.15,<7"
+          python -m pip freeze > build/bundle/notices/python-dependencies.txt
+          python scripts/collect_notices.py build/bundle/notices
+      - name: Test source application
+        env:
+          QT_QPA_PLATFORM: offscreen
+          CHESS_TEST_UCI: ${{ github.workspace }}\build\bundle\engine\enhanced.exe
+          FRISHFISH_ENGINE: ${{ github.workspace }}\build\bundle\engine\enhanced.exe
+        run: python -m unittest discover -s tests -v
+      - name: Freeze all components into one Windows executable
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --name ChessTrainer --add-data "build/bundle:bundle" --add-data "trainer/openings.pgn:trainer" --add-data "trainer/web:trainer/web" main.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!(Test-Path dist/ChessTrainer.exe)) { throw "Missing portable executable" }
+      - name: Test standalone EXE on clean PATH and CWD
+        shell: pwsh
+        run: |
+          $isolated = Join-Path $env:RUNNER_TEMP "ChessTrainer isolated"
+          New-Item -ItemType Directory -Force $isolated | Out-Null
+          Copy-Item dist/ChessTrainer.exe $isolated
+          $exe = Join-Path $isolated "ChessTrainer.exe"
+          $report = Join-Path $isolated "smoke.json"
+          $oldPath = $env:PATH
+          try {
+            $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+            $env:QT_QPA_PLATFORM = "offscreen"
+            $process = Start-Process -FilePath $exe -ArgumentList @("--self-test", "`"$report`"") -WorkingDirectory $isolated -PassThru
+            if (!$process.WaitForExit(240000)) { Stop-Process -Id $process.Id -Force; throw "Portable smoke test timed out" }
+            if (Test-Path $report) { Get-Content $report; Copy-Item $report dist/portable-smoke.json }
+            if ($process.ExitCode -ne 0) { throw "Portable smoke test failed: $($process.ExitCode)" }
+            if (!(Test-Path $report) -or !(Get-Content $report -Raw | ConvertFrom-Json).ok) { throw "Portable verification report missing or failed" }
+          } finally { $env:PATH = $oldPath }
+      - name: Prepare checksum and corresponding engine source
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash dist/ChessTrainer.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  ChessTrainer.exe" | Set-Content -Encoding ascii dist/ChessTrainer.exe.sha256
+          Compress-Archive -Path build/source/* -DestinationPath dist/FrishFish-source.zip -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ChessTrainer-Windows-x64
+          path: |
+            dist/ChessTrainer.exe
+            dist/ChessTrainer.exe.sha256
+            dist/portable-smoke.json
+          if-no-files-found: error
+      - name: Publish verified Windows executable
+        if: github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "portable-" + $env:GITHUB_SHA.Substring(0,8)
+          $notes = "Portable Windows x64 build. Download ChessTrainer.exe and run it. Python, Qt, SQLite, FrishFish, Go statistics and the self-contained Windows speech helper are embedded. A system browser opens HTML reports; speech uses installed Windows voices. The executable is unsigned. The accompanying source archive contains the pinned engine sources, patches, NNUE and build manifest."
+          gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag dist/ChessTrainer.exe dist/ChessTrainer.exe.sha256 dist/FrishFish-source.zip dist/portable-smoke.json --repo $env:GITHUB_REPOSITORY --clobber
+          } else {
+            gh release create $tag dist/ChessTrainer.exe dist/ChessTrainer.exe.sha256 dist/FrishFish-source.zip dist/portable-smoke.json --target $env:GITHUB_SHA --title "Chess Trainer 0.2 — Windows portable" --notes $notes --latest --repo $env:GITHUB_REPOSITORY
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -1,0 +1,19 @@
+PRAGMA foreign_keys=ON;
+CREATE TABLE IF NOT EXISTS games (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ created_at TEXT NOT NULL,
+ white TEXT NOT NULL,
+ black TEXT NOT NULL,
+ result TEXT NOT NULL,
+ pgn TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS move_reviews (
+ game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+ ply INTEGER NOT NULL,
+ san TEXT NOT NULL,
+ grade TEXT NOT NULL,
+ comment TEXT NOT NULL,
+ centipawn_loss INTEGER,
+ details TEXT,
+ PRIMARY KEY(game_id, ply)
+);

@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.pyc
+*.sqlite3
+*.db
+dist/
+build/
+*.spec
+
+engine/
+tools/stats/chess-stats
+tools/stats/chess-stats.exe
+tools/Speech/bin/
+tools/Speech/obj/
